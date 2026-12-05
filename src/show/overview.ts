@@ -3,6 +3,7 @@ import {check,find} from '../domain/input.js';
 import {recent,type State,type Turn} from '../domain/model.js';
 import {collisions,reservations,verifySlot} from '../program/capacity.js';
 import {deviceIssue,gate,inside,openTurns,pendingCues} from './readiness.js';
+import {continuationOf,newRows,planEdition,planPackClear} from './continuation.js';
 
 function closed(t:Turn) {
   return t.status==='closed'||t.status==='cancelled';
@@ -13,6 +14,7 @@ export function turnOverview(state:State,id:string,at:number) {
   const ready=gate(state,t);
   const elapsed=t.actualStart===null?null:Math.max(0,(t.actualEnd??at)-t.actualStart);
   const prepared=new Map(t.execution.map(r=>[r.cue,r]));
+  const plan=continuationOf(state,t);
   const cueStates=t.edition.cues.map(cue=>{
     const action=prepared.get(cue.id)??null;
     const waiting=cue.after.filter(parent=>prepared.get(parent)?.action!=='run');
@@ -20,6 +22,7 @@ export function turnOverview(state:State,id:string,at:number) {
     const issue=device?deviceIssue(state,device)?.id??null:null;
     let availability='pending';
     if (action) availability=action.action==='skip'?'skipped':'done';
+    else if (plan) availability='sealed';
     else if (closed(t)||t.status==='clearance') availability='not-run';
     else if (t.status!=='live') availability='not-live';
     else if (issue) availability='device-fault';
@@ -30,6 +33,31 @@ export function turnOverview(state:State,id:string,at:number) {
       planned:cue.at,actual:action?.at??null,waiting,device,issue,availability,
     };
   });
+  let continuation:unknown=null;
+  if (plan) {
+    const ed=planEdition(state,plan);
+    const nextPrepared=new Map(newRows(t).map(r=>[r.cue,r]));
+    continuation={
+      id:plan.id,title:plan.title,edition:plan.edition,label:ed.label,pack:plan.pack,
+      state:plan.state,anchorAt:plan.anchorAt,adoptedAt:plan.adoptedAt,startedAt:plan.startedAt,
+      packClear:planPackClear(plan),transitions:t.transitions,
+      coverage:ed.cues.map(cue=>{
+        const action=nextPrepared.get(cue.id)??null;
+        const waiting=cue.after.filter(parent=>nextPrepared.get(parent)?.action!=='run');
+        const device=plan.equipment.find(d=>d.cue===cue.id)?.device??null;
+        const issue=device?deviceIssue(state,device)?.id??null:null;
+        let availability='pending';
+        if (action) availability=action.action==='skip'?'skipped':'done';
+        else if (closed(t)||t.status==='clearance') availability='not-run';
+        else if (t.status!=='live') availability='not-live';
+        else if (issue) availability='device-fault';
+        else if (waiting.length) availability='waiting-cue';
+        else if (plan.startedAt!==null&&elapsed!==null&&(t.actualEnd??at)-plan.startedAt>=cue.at) availability='ready';
+        return {id:cue.id,title:cue.title,critical:cue.critical,planned:cue.at,
+          actual:action?.at??null,waiting,device,issue,availability};
+      }),
+    };
+  }
   const stage=find(state.stages,t.slot.stage,'舞台');
   return {
     id:t.id,programme:t.programme,programmeVersion:t.edition.version,pack:t.edition.pack,
@@ -41,6 +69,7 @@ export function turnOverview(state:State,id:string,at:number) {
     pendingCritical:pendingCues(t).filter(v=>v.critical).map(v=>v.id),
     interruptions:t.interruptions,
     coverage:cueStates,
+    continuation,
   };
 }
 

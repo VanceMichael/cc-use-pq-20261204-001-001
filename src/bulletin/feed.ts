@@ -40,18 +40,29 @@ export function publicProgramme(state:State,revision?:number) {
   const current=revision===undefined?recent(state):state.programmes.find(p=>p.revision===revision);
   check(current,'programme','发布版本不存在',404);
   const stages=new Map(state.stages.map(x=>[x.id,x.name]));
+  const isLatest=state.programmes.at(-1)?.revision===current.revision;
   return {
     revision:current.revision,
     title:current.title,
     publishedAt:current.publishedAt,
-    slots:current.slots.map(s=>({
-      id:s.id,
-      name:state.editions.find(e=>e.production===s.production&&e.version===s.version)!.label,
-      stage:stages.get(s.stage),
-      starts:s.starts,
-      admission:s.admission,
-      capacity:s.capacity,
-    })),
+    slots:current.slots.map(s=>{
+      const scheduled=state.editions.find(e=>e.production===s.production&&e.version===s.version)!;
+      const run=state.turns.find(t=>t.id===s.id);
+      const plan=isLatest&&run?.continuationId
+        ?state.continuations.find(p=>p.id===run.continuationId&&p.state==='adopted')??null
+        :null;
+      const actual=plan?state.editions.find(e=>e.production===plan.production&&e.version===plan.edition):scheduled;
+      return {
+        id:s.id,
+        name:actual!.label,
+        ...(plan?{scheduledName:scheduled.label,
+          continuation:{id:plan.id,title:plan.title,label:actual!.label,adoptedAt:plan.adoptedAt}}:{}),
+        stage:stages.get(s.stage),
+        starts:s.starts,
+        admission:s.admission,
+        capacity:s.capacity,
+      };
+    }),
   };
 }
 

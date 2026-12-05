@@ -1,14 +1,19 @@
 
 import {check,choice,count,find,key,shape,string} from '../domain/input.js';
-import {note,recent,type Context,type State,type Turn} from '../domain/model.js';
+import {note,recent,type Context,type CueExecution,type State,type Turn} from '../domain/model.js';
 import {programmeEdition} from '../domain/registry.js';
 import {selectSlot} from '../program/decide.js';
 import {verifySlot} from '../program/capacity.js';
 import {notify,optionalBody} from '../bulletin/feed.js';
 import {deviceIssue,gate,inside,openTurns,pendingCues} from './readiness.js';
+import {
+  continuationOf,newRows,oldRows,pendingNewCritical,segmentCatalog,
+} from './continuation.js';
 
 function publicEvent(s:State,ctx:Context,t:Turn,kind:Parameters<typeof notify>[2]['kind'],body:string) {
-  notify(s,ctx,{kind,slot:t.slot.id,title:t.edition.label,body,programme:t.programme});
+  const plan=continuationOf(s,t);
+  const title=plan?s.editions.find(e=>e.production===plan.production&&e.version===plan.edition)?.label??t.edition.label:t.edition.label;
+  notify(s,ctx,{kind,slot:t.slot.id,title,body,programme:t.programme});
 }
 
 export function openAdmission(s:State,ctx:Context,raw:unknown) {
@@ -43,6 +48,7 @@ export function openAdmission(s:State,ctx:Context,raw:unknown) {
     status:'admission',createdAt:ctx.at,changedAt:ctx.at,
     actualStart:null,actualEnd:null,ticketedIn:0,ticketedOut:0,
     admissionClosed:false,packLog:{proofs:[],withdrawals:[]},resumptions:[],checks:[],execution:[],interruptions:[],messages:[],denied:[],
+    continuationId:null,transitions:[],
   };
   s.turns.push(v);
   publicEvent(s,ctx,v,'admission','可以按指定入口入场');
@@ -87,20 +93,54 @@ export function startShow(s:State,ctx:Context,t:Turn) {
 }
 
 export function dispatch(s:State,ctx:Context,t:Turn,raw:unknown) {
-  const d=shape(raw,['cue','action'],['note']);
-  const cue=find(t.edition.cues,key(d.cue,'提示'),'提示');
+  const d=shape(raw,['cue','action'],['note','segment']);
+  const cueId=key(d.cue,'提示');
   const action=choice(d.action,['run','skip'],'提示动作');
   check(t.slot.crew.includes(ctx.actor.id),'staff','操作员不在本场计划');
   check(t.status==='live'&&t.actualStart!==null,'run-state','仅正在演出的场次可执行提示');
-  check(!t.execution.some(v=>v.cue===cue.id),'cue-repeat','提示已处理');
-  const known=new Map(t.execution.map(v=>[v.cue,v]));
-  check(cue.after.every(id=>known.get(id)?.action==='run'),'cue-prerequisite','前置提示尚未执行');
-  check(ctx.at-t.actualStart>=cue.at,'cue-early','未到提示时点');
+  const {plan,old:oldCues,next:newCues}=segmentCatalog(s,t);
+  let segment:'old'|'new';
+  if (d.segment!==undefined) segment=choice(d.segment,['old','new'],'段落');
+  else if (plan&&newCues.has(cueId)) segment='new';
+  else segment='old';
   const reason=optionalBody(d.note,'说明');
+
+  if (segment==='new') {
+    check(plan,'continuation-state','新段尚未核定启用');
+    const cue=newCues.get(cueId)!;
+    check(!t.execution.some(v=>v.cue===cueId&&(v.segment??'old')==='new'),'cue-repeat','提示已处理');
+    const known=new Map(newRows(t).map(v=>[v.cue,v]));
+    check(cue.after.every(id=>known.get(id)?.action==='run'),'cue-prerequisite','前置提示尚未执行');
+    const link=plan.links.find(l=>l.cue===cueId);
+    if (link) {
+      const oldRun=new Map(oldRows(t).filter(e=>e.action==='run').map(e=>[e.cue,e]));
+      const missingOld=link.afterOld.filter(id=>!oldRun.get(id));
+      check(!missingOld.length,'cue-prerequisite','旧段前件未真实执行：'+missingOld.join(','));
+      check(link.afterNew.every(id=>known.get(id)?.action==='run'),'cue-prerequisite','新段前件尚未执行');
+    }
+    const origin=plan.startedAt??t.actualStart!;
+    check(ctx.at-origin>=cue.at,'cue-early','未到提示时点');
+    if (action==='skip') check(!cue.critical&&reason,'critical','关键提示不可略过，略过需原因');
+    const device=plan.equipment.find(v=>v.cue===cueId)?.device??null;
+    if (action==='run'&&device) check(!deviceIssue(s,device),'device','当前设备不可用');
+    const row:CueExecution={cue:cueId,action,at:ctx.at,operator:ctx.actor.id,note:reason,device,segment:'new'};
+    t.execution.push(row);
+    t.changedAt=ctx.at;
+    note(ctx,'cue',t.id,row);
+    return row;
+  }
+
+  const cue=oldCues.get(cueId);
+  check(cue,'unknown','提示不存在：'+cueId,404);
+  check(!t.execution.some(v=>v.cue===cueId&&(v.segment??'old')==='old'),'cue-repeat','提示已处理');
+  if (plan) check(false,'segment-sealed','旧段已在实际中断点封存，剩余内容按核定新段办理');
+  const known=new Map(oldRows(t).map(v=>[v.cue,v]));
+  check(cue.after.every(id=>known.get(id)?.action==='run'),'cue-prerequisite','前置提示尚未执行');
+  check(ctx.at-t.actualStart!>=cue.at,'cue-early','未到提示时点');
   if (action==='skip') check(!cue.critical&&reason,'critical','关键提示不可略过，略过需原因');
   const device=t.slot.equipment.find(v=>v.cue===cue.id)?.device??null;
   if (action==='run'&&device) check(!deviceIssue(s,device),'device','当前设备不可用');
-  const row={cue:cue.id,action,at:ctx.at,operator:ctx.actor.id,note:reason,device};
+  const row:CueExecution={cue:cue.id,action,at:ctx.at,operator:ctx.actor.id,note:reason,device,segment:'old'};
   t.execution.push(row);
   t.changedAt=ctx.at;
   note(ctx,'cue',t.id,row);
@@ -125,9 +165,12 @@ export function resumeShow(s:State,ctx:Context,t:Turn) {
   check(detail.ready,'not-ready','恢复条件不足：'+detail.lacking.join(', '));
   t.status='live';
   t.changedAt=ctx.at;
+  const plan=continuationOf(s,t);
+  if (plan&&plan.startedAt===null) plan.startedAt=ctx.at;
   t.resumptions.push({at:ctx.at,after:t.interruptions.length-1});
+  const pending=plan?pendingNewCritical(s,t,plan):pendingCues(t).map(c=>c.id);
   publicEvent(s,ctx,t,'resumed','本场恢复演出');
-  note(ctx,'resume',t.id,{pending:pendingCues(t).map(c=>c.id)});
+  note(ctx,'resume',t.id,{pending});
   return {status:t.status};
 }
 
@@ -137,7 +180,13 @@ export function endShow(s:State,ctx:Context,t:Turn,raw:unknown) {
   check(['admission','live','held'].includes(t.status),'run-state','场次已经结束演出');
   if (kind==='complete') {
     check(t.status==='live','run-state','暂停或未开演不可正常结束');
-    check(!pendingCues(t).some(c=>c.critical),'unfinished','还有未执行的关键提示');
+    const plan=continuationOf(s,t);
+    if (plan) {
+      const missing=pendingNewCritical(s,t,plan);
+      check(!missing.length,'unfinished','新段还有未执行的关键提示：'+missing.join(','));
+    } else {
+      check(!pendingCues(t).some(c=>c.critical),'unfinished','还有未执行的关键提示');
+    }
   }
   const why=optionalBody(d.reason,'结束说明');
   check(kind==='complete'||why,'reason','终止前需要记录原因');

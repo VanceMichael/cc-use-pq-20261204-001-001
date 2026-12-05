@@ -11,11 +11,18 @@ export function nowShowing(s:State,at:number) {
     if (run?.status==='closed'||run?.status==='cancelled') return [];
     if (!run&&slot.starts+1200<at) return [];
     const state=run?.status??'scheduled';
+    const plan=run?.continuationId
+      ?s.continuations.find(p=>p.id===run.continuationId&&p.state==='adopted')??null
+      :null;
+    const title=plan
+      ?titles.get(plan.production+':'+plan.edition)??titles.get(slot.production+':'+slot.version)
+      :titles.get(slot.production+':'+slot.version);
     const latest=s.notices.filter(v=>v.slot===slot.id).at(-1);
     return [{
-      id:slot.id,title:titles.get(slot.production+':'+slot.version),stage:stages.get(slot.stage),
+      id:slot.id,title,stage:stages.get(slot.stage),
       starts:slot.starts,admission:slot.admission,state,
       canEnter:state==='admission'&&!run?.admissionClosed,
+      continuation:plan?{id:plan.id,title:plan.title,label:title}:null,
       notice:latest?{sequence:latest.sequence,text:latest.body}:null,
     }];
   });

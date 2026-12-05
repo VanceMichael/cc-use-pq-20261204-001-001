@@ -27,6 +27,9 @@ import {handoverBoard} from '../show/handover.js';
 import {editionImpact} from '../program/edition-impact.js';
 import {outstanding} from '../bulletin/outstanding.js';
 import {nowShowing} from '../bulletin/now.js';
+import {
+  continuationBoard,continuationDetail,newSegmentView,oldSegmentView,segmentReport,transitionView,
+} from '../show/continuation.js';
 
 const max=Number.MAX_SAFE_INTEGER;
 
@@ -94,6 +97,33 @@ async function dispatch(config:Inputs,req:IncomingMessage,res:ServerResponse) {
     const params=query(path,['id']);
     const proposal=find(state.proposals,key(params.id,'候选'),'候选日程');
     send(res,200,{proposal,review:reviewPlan(state,proposal)});
+    return;
+  }
+  if (path.pathname==='/ops/continuation'||path.pathname==='/ops/substitution') {
+    const params=query(path,['slot','id']);
+    const now=config.now();
+    if (params.id!==undefined) send(res,200,continuationDetail(state,key(params.id,'替代编号'),now));
+    else send(res,200,continuationBoard(state,key(params.slot,'场次号'),now));
+    return;
+  }
+  if (path.pathname==='/ops/segments') {
+    const params=query(path,['slot']);
+    send(res,200,segmentReport(state,key(params.slot,'场次号'),config.now()));
+    return;
+  }
+  if (path.pathname==='/ops/old-segment') {
+    const params=query(path,['slot']);
+    send(res,200,oldSegmentView(state,key(params.slot,'场次号')));
+    return;
+  }
+  if (path.pathname==='/ops/transition') {
+    const params=query(path,['slot']);
+    send(res,200,transitionView(state,key(params.slot,'场次号')));
+    return;
+  }
+  if (path.pathname==='/ops/new-segment') {
+    const params=query(path,['slot']);
+    send(res,200,newSegmentView(state,key(params.slot,'场次号'),config.now()));
     return;
   }
   if (path.pathname==='/ops/events') {

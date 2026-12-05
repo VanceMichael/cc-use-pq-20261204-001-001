@@ -1,0 +1,90 @@
+{
+  "workers": [
+    {"id": "sched", "role": "planner"},
+    {"id": "chief", "role": "manager"},
+    {"id": "aud", "role": "desk"},
+    {"id": "tech", "role": "operator"},
+    {"id": "aud2", "role": "desk"},
+    {"id": "tech2", "role": "operator"},
+    {"id": "screen", "role": "observer"}
+  ],
+  "stages": [
+    {
+      "id": "hall",
+      "name": "小舞台",
+      "kind": "platform",
+      "audienceCap": 50,
+      "turnSeconds": 12,
+      "supported": ["lighting", "sound", "projection", "movement", "narration"],
+      "entrance": "foyer"
+    },
+    {
+      "id": "side",
+      "name": "侧舞台",
+      "kind": "platform",
+      "audienceCap": 50,
+      "turnSeconds": 12,
+      "supported": ["lighting", "sound", "projection", "movement", "narration"],
+      "entrance": "foyer"
+    }
+  ],
+  "devices": [
+    {
+      "id": "light",
+      "name": "灯光台",
+      "kind": "lighting",
+      "stages": ["hall", "side"],
+      "setupSeconds": 5,
+      "removeSeconds": 5
+    },
+    {
+      "id": "projector",
+      "name": "原投影机",
+      "kind": "projection",
+      "stages": ["hall", "side"],
+      "setupSeconds": 5,
+      "removeSeconds": 5
+    },
+    {
+      "id": "backdrop",
+      "name": "备用背幕机",
+      "kind": "projection",
+      "stages": ["hall"],
+      "setupSeconds": 10,
+      "removeSeconds": 10
+    }
+  ],
+  "editions": [
+    {
+      "production": "puppet",
+      "version": 1,
+      "label": "叠影旧段·原场节目",
+      "duration": 180,
+      "stageKind": "platform",
+      "minimumCrew": 2,
+      "pack": "pack-old",
+      "cues": [
+        {"id": "lamp", "kind": "lighting", "title": "亮灯", "at": 0, "after": [], "critical": true},
+        {"id": "voice", "kind": "narration", "title": "开场口述", "at": 5, "after": ["lamp"], "critical": false},
+        {"id": "overlay", "kind": "projection", "title": "一次叠影", "at": 30, "after": ["lamp"], "critical": true},
+        {"id": "follow", "kind": "projection", "title": "后半主画面", "at": 60, "after": ["overlay"], "critical": true},
+        {"id": "finale", "kind": "lighting", "title": "收尾灯", "at": 150, "after": ["follow"], "critical": true}
+      ]
+    },
+    {
+      "production": "puppet",
+      "version": 3,
+      "label": "备用背幕·后半段",
+      "duration": 120,
+      "stageKind": "platform",
+      "minimumCrew": 2,
+      "pack": "pack-back",
+      "cues": [
+        {"id": "bridge", "kind": "narration", "title": "口述过渡", "at": 0, "after": [], "critical": true},
+        {"id": "veil", "kind": "projection", "title": "背幕接替叠影", "at": 12, "after": ["bridge"], "critical": true},
+        {"id": "drama", "kind": "projection", "title": "背幕后半画面", "at": 45, "after": ["veil"], "critical": true},
+        {"id": "wrap", "kind": "lighting", "title": "新段收尾光", "at": 90, "after": ["drama"], "critical": true}
+      ]
+    }
+  ]
+}

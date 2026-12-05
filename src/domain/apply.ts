@@ -9,6 +9,10 @@ import {
 import {clearTrouble,markReady,reportTrouble} from '../show/readiness.js';
 import {attestPack,withdrawPack} from '../show/pack.js';
 import {offerHandover,acceptHandover} from '../show/handover.js';
+import {
+  adoptContinuation,attestContinuationPack,proposeContinuation,recordTransition,
+  withdrawContinuationPack,
+} from '../show/continuation.js';
 import type {Command} from '../store/store.js';
 
 const targets={
@@ -16,6 +20,17 @@ const targets={
   receive:acceptHandover,
   attest:attestPack,
   withdraw:withdrawPack,
+  'continue-attest':attestContinuationPack,
+  'continue-withdraw':withdrawContinuationPack,
+  'continue-transition':recordTransition,
+  continuation:proposeContinuation,
+  substitute:proposeContinuation,
+  'continuation-propose':proposeContinuation,
+  continue:proposeContinuation,
+  'continue-adopt':adoptContinuation,
+  'continuation-adopt':adoptContinuation,
+  'continue-activate':adoptContinuation,
+  'substitute-adopt':adoptContinuation,
   check:(s:State,c:Context,t:Turn,p:unknown)=>markReady(s,c,t,p),
   headcount:admission,
   start:(s:State,c:Context,t:Turn,p:unknown)=>{shape(p,[]);return startShow(s,c,t);},
@@ -36,6 +51,17 @@ const grants:Record<keyof typeof targets|keyof typeof actions,readonly WorkerRol
   receive:['desk','operator'],
   attest:['manager','operator'],
   withdraw:['manager'],
+  continuation:['manager'],
+  substitute:['manager'],
+  'continuation-propose':['manager'],
+  continue:['manager'],
+  'continue-adopt':['manager'],
+  'continuation-adopt':['manager'],
+  'continue-activate':['manager'],
+  'substitute-adopt':['manager'],
+  'continue-attest':['manager','operator'],
+  'continue-withdraw':['manager'],
+  'continue-transition':['manager'],
   check:['manager','operator','desk'],
   headcount:['desk'],
   start:['manager'],
